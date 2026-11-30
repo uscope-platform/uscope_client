@@ -17,22 +17,45 @@
 
 import React, {useEffect, useState} from "react";
 import {styled} from "goober";
-import {MdContentCopy, MdDownload, MdSwapHoriz} from "react-icons/md";
+import {MdContentCopy, MdDownload, MdPlayArrow, MdRefresh, MdSwapHoriz} from "react-icons/md";
 import {toast} from "react-toastify";
 
-import {ColorTheme, PaneGroup, RadioGroup, Toolbar, ToolbarButton, UIPanel} from "#UI/index.js";
+import {ColorTheme, PaneGroup, RadioGroup, Toolbar, ToolbarButton, ToolbarSeparator, UIPanel} from "#UI/index.js";
 import {download_bitstream, up_rpu_program, upload_raw} from "#client_core/index.js";
 import {error_text} from "#client_core/proxy/errors.js";
 import {useAppSelector} from "#redux/hooks.js";
+import type {rpu_program_model} from "#interfaces/index.js";
 import RpuSidebar from "./RpuSidebar.js";
+import {RpuCoreCard} from "./RpuCoreCard.js";
+import {useRpuStatus} from "./useRpuStatus.js";
 import {RPU_CORES, short_hash} from "./rpu_info.js";
+
+// a part of the page, with its title
+const Section = styled('div')`
+  margin: 0.8em;
+  & > header {
+    display: flex;
+    align-items: center;
+    gap: 0.5em;
+    margin-bottom: 0.6em;
+    font-size: 0.8rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    opacity: 0.75;
+  }
+`
+
+const CoreRow = styled('div')`
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8em;
+`
 
 const Card = styled('section')`
   display: flex;
   flex-direction: column;
   gap: 0.6em;
   max-width: 34rem;
-  margin: 0.8em;
   padding: 0.8em 1.1em 1em;
   border-radius: 8px;
   border: 1px solid ${ColorTheme.background.borders};
@@ -76,6 +99,26 @@ let RpuManager = (props: RpuManagerProps) =>{
 
     // read from the store at every render, so that what is edited from the list or from here shows right away
     const prog = programs[selected_id];
+
+    const cores = useRpuStatus();
+
+    let handle_load = async (program: rpu_program_model) =>{
+        try{
+            await cores.run_on_core(program.core, "loading", () => new up_rpu_program(program).load());
+            toast.success(program.name + " loaded on core " + program.core);
+        } catch (err) {
+            toast.error(error_text(err));
+        }
+    };
+
+    let handle_stop = async (core: number) =>{
+        try{
+            await cores.run_on_core(core, "stopping", () => up_rpu_program.stop_core(core));
+            toast.success("Core " + core + " stopped");
+        } catch (err) {
+            toast.error(error_text(err));
+        }
+    };
 
     // one that was loaded before the server told the hashes has none: it is asked for
     const missing_hash = prog !== undefined && prog.hash === undefined ? prog.id : null;
@@ -131,10 +174,47 @@ let RpuManager = (props: RpuManagerProps) =>{
                 <Toolbar>
                     <ToolbarButton label="Replace file" tooltip="Load another file in this program, keeping its name and core" icon={<MdSwapHoriz size="1.5em"/>} enabled={prog !== undefined} onClick={handle_replace_file}/>
                     <ToolbarButton label="Export" tooltip="Download the file of the program" icon={<MdDownload size="1.5em"/>} enabled={prog !== undefined} onClick={handle_export}/>
+                    <ToolbarSeparator/>
+                    <ToolbarButton
+                        label={prog !== undefined ? "Load on core " + prog.core : "Load"}
+                        tooltip="Load the program on its core and start it, stopping what runs there"
+                        icon={<MdPlayArrow size="1.5em"/>}
+                        enabled={prog !== undefined && cores.status[prog.core]?.busy === null}
+                        onClick={() => prog !== undefined && handle_load(prog)}
+                    />
                 </Toolbar>
                 <div style={{flex: 1, minHeight: 0, overflowY: "auto"}}>
+                    <Section>
+                        <header>
+                            RPU cores
+                            <MdRefresh
+                                role="button"
+                                aria-label="Read the state of the cores again"
+                                size="1.4em"
+                                color={ColorTheme.icons_color}
+                                title="Read the state of the cores again"
+                                style={{cursor: "pointer"}}
+                                onClick={() => cores.refresh()}
+                            />
+                        </header>
+                        <CoreRow>
+                            {RPU_CORES.map((core) => (
+                                <RpuCoreCard
+                                    key={core}
+                                    core={core}
+                                    status={cores.status[core]!}
+                                    programs={Object.values(programs).filter((p) => p.core === core)}
+                                    preferred={prog?.core === core ? prog.id : undefined}
+                                    on_load={handle_load}
+                                    on_stop={() => handle_stop(core)}
+                                />
+                            ))}
+                        </CoreRow>
+                    </Section>
+                    <Section>
+                        <header>Program</header>
                     {prog === undefined
-                        ? <div style={{padding: "1em", textAlign: "center", fontStyle: "italic", opacity: 0.6}}>Select an RPU program, or add one from the list</div>
+                        ? <div style={{padding: "0.5em 0", fontStyle: "italic", opacity: 0.6}}>Select an RPU program, or add one from the list</div>
                         : (
                             <Card>
                                 <Name>{prog.name}</Name>
@@ -168,6 +248,7 @@ let RpuManager = (props: RpuManagerProps) =>{
                             </Card>
                         )
                     }
+                    </Section>
                 </div>
             </UIPanel>
             <RpuSidebar selected={selected_id} on_select={set_selected_id}/>

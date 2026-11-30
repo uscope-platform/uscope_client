@@ -28,3 +28,25 @@ export const program_description = (program: rpu_program_model): string => {
 
 /// The cores of the RPU a program can run on
 export const RPU_CORES = [0, 1] as const;
+
+/// What the cores section knows about a core: its remoteproc state, or why it could not be read
+export interface core_status {
+    /// offline, running, crashed, ...: undefined until it is read the first time
+    state: string | undefined;
+    /// why the last read failed, the state shown is then the last one that was read
+    error: string | undefined;
+    /// a load or a stop is in progress on the core
+    busy: "loading" | "stopping" | null;
+}
+
+/// The color of the dot next to the state of a core
+export const state_color = (status: core_status, colors: {running: string, warning: string, failed: string, idle: string}): string => {
+    if(status.error !== undefined) return colors.failed;
+    switch (status.state) {
+        case "running": return colors.running;
+        case "crashed": return colors.failed;
+        case "offline": return colors.idle;
+        case undefined: return colors.idle;
+        default: return colors.warning;
+    }
+};
